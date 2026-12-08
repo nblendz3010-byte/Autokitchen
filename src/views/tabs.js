@@ -21,6 +21,7 @@ function renderDishCard(recipe, ctx) {
     <article class="dish-card">
       <div class="dish-card-media" data-open-recipe="${escapeHtml(recipe.id)}">
         <img src="${escapeHtml(recipe.img || FALLBACK_DISH_SVG)}" alt="${escapeHtml(recipe.title)}" onerror="this.src='${FALLBACK_DISH_SVG}'" />
+        ${recipe.isDailyRandom ? `<div class="meal-badges"><span class="media-pill" style="background:rgba(255,149,0,0.92);">Dagelijkse random</span></div>` : ""}
         <button class="dish-card-fav ${isFav ? "is-saved" : ""}" data-toggle-fav="${escapeHtml(recipe.id)}" type="button" aria-label="${isFav ? "Verwijder uit favorieten" : "Bewaar als favoriet"}">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="${isFav ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
         </button>
@@ -52,6 +53,8 @@ export function renderTodayView(ctx) {
   const eligible = store.getEligibleRecipes(activeFilter);
   const current = store.getCurrentDish();
   const visible = store.getVisibleRecipes();
+  const fixedCount = store.state.recipes.filter((r) => !r.isHidden).length;
+  const dailyRandoms = store.getDailyRandoms().filter((r) => !r.isHidden);
 
   const hasProfileConstraints =
     ctx.diets.length > 0 || ctx.allergies.length > 0 || ctx.dislikes.length > 0 || ctx.maxSpice < 5;
@@ -66,6 +69,7 @@ export function renderTodayView(ctx) {
     <header class="page-header" id="pageHeader">
       <div>
         <h1 class="page-title">Vandaag</h1>
+        <p class="page-subtitle">${fixedCount} vaste gerechten • ${dailyRandoms.length} dagelijkse randoms</p>
       </div>
       <button class="family-selector" id="openFamilyBtn" type="button" aria-label="Kies profielen en portiegrootte">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -117,8 +121,8 @@ export function renderTodayView(ctx) {
             <div class="meal-media">
               <img src="${escapeHtml(current.img || FALLBACK_DISH_SVG)}" alt="${escapeHtml(current.title)}" onerror="this.src='${FALLBACK_DISH_SVG}'" />
               ${
-                dietBadges.length
-                  ? `<div class="meal-badges">${dietBadges
+                current.isDailyRandom || dietBadges.length
+                  ? `<div class="meal-badges">${current.isDailyRandom ? `<span class="media-pill" style="background:rgba(255,149,0,0.92);">Dagelijkse random</span>` : ""}${dietBadges
                       .map((d) => `<span class="media-pill">${escapeHtml(d.charAt(0).toUpperCase() + d.slice(1))}</span>`)
                       .join("")}</div>`
                   : ""
@@ -199,6 +203,7 @@ export function renderTodayView(ctx) {
 
 export function renderRecommendedView(ctx) {
   const season = getCurrentSeason();
+  const dailyRandoms = store.getDailyRandoms().filter((r) => !r.isHidden);
   const profileMatches = store.getEligibleRecipes(null);
   const visible = store.getVisibleRecipes();
 
@@ -226,12 +231,22 @@ export function renderRecommendedView(ctx) {
 
     <section class="section-block">
       <div class="section-header">
+        <h2 class="section-title">Vandaag nieuw: 10 dagelijkse verrassingen</h2>
+        <span class="section-meta">Elke dag 10 randoms buiten de 100 vaste gerechten</span>
+      </div>
+      <div class="cards-grid">
+        ${dailyRandoms.map((r) => renderDishCard(r, ctx)).join("")}
+      </div>
+    </section>
+
+    <section class="section-block">
+      <div class="section-header">
         <h2 class="section-title">Past bij jouw voorkeuren</h2>
         <span class="section-meta">${profileMatches.length} gerechten</span>
       </div>
       ${
         profileMatches.length
-          ? `<div class="cards-grid">${profileMatches.slice(0, 4).map((r) => renderDishCard(r, ctx)).join("")}</div>`
+          ? `<div class="cards-grid">${profileMatches.slice(0, 6).map((r) => renderDishCard(r, ctx)).join("")}</div>`
           : `<div class="empty-card">
               <div class="empty-title">Strenge voorkeuren actief</div>
               <p class="empty-desc">Er zijn geen gerechten die aan alle gecombineerde dieetwensen en allergieën voldoen. Pas je profiel aan of voeg een eigen gerecht toe.</p>
@@ -279,7 +294,7 @@ export function renderRecommendedView(ctx) {
 
 export function renderFavoritesView(ctx, searchQuery = "") {
   const favIds = new Set(store.state.favorites);
-  const allFavs = store.state.recipes.filter((r) => favIds.has(r.id) && !r.isHidden);
+  const allFavs = store.getAllRecipes().filter((r) => favIds.has(r.id) && !r.isHidden);
   const q = searchQuery.trim().toLowerCase();
   const filtered = q
     ? allFavs.filter(
@@ -426,12 +441,22 @@ export function renderGroceriesView() {
   `;
 }
 
-export function renderManageView(ctx, subTab = "profielen", dishSearch = "") {
+export function renderManageView(ctx, subTab = "profielen", dishSearch = "", dishScope = "alle") {
   const { profiles, activeProfileIds, recipes, deletedSeedIds } = store.state;
+  const dailyRandoms = store.getDailyRandoms();
+  const allRecipes = [...recipes, ...dailyRandoms];
+  const fixedOnly = recipes.filter((r) => !r.isCustom);
+  const customOnly = recipes.filter((r) => r.isCustom);
+
+  let scoped = allRecipes;
+  if (dishScope === "vast") scoped = fixedOnly;
+  else if (dishScope === "dagelijks") scoped = dailyRandoms;
+  else if (dishScope === "eigen") scoped = customOnly;
+
   const q = dishSearch.trim().toLowerCase();
   const filteredRecipes = q
-    ? recipes.filter((r) => r.title.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q))
-    : recipes;
+    ? scoped.filter((r) => r.title.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q))
+    : scoped;
 
   return `
     <header class="page-header" id="pageHeader">
@@ -443,7 +468,7 @@ export function renderManageView(ctx, subTab = "profielen", dishSearch = "") {
 
     <div class="segmented" role="tablist" aria-label="Beheeronderdelen">
       <button class="segmented-btn ${subTab === "profielen" ? "is-active" : ""}" data-manage-subtab="profielen" type="button" role="tab" aria-selected="${subTab === "profielen"}">Profielen (${profiles.length})</button>
-      <button class="segmented-btn ${subTab === "gerechten" ? "is-active" : ""}" data-manage-subtab="gerechten" type="button" role="tab" aria-selected="${subTab === "gerechten"}">Gerechten (${recipes.length})</button>
+      <button class="segmented-btn ${subTab === "gerechten" ? "is-active" : ""}" data-manage-subtab="gerechten" type="button" role="tab" aria-selected="${subTab === "gerechten"}">Gerechten (${allRecipes.length})</button>
     </div>
 
     ${
@@ -523,9 +548,16 @@ export function renderManageView(ctx, subTab = "profielen", dishSearch = "") {
         </div>
       </div>
 
+      <div class="chips-scroll" style="margin-bottom:14px;" role="group" aria-label="Filter gerechten">
+        <button class="chip ${dishScope === "alle" ? "is-active" : ""}" data-dish-scope="alle" type="button">Alle (${allRecipes.length})</button>
+        <button class="chip ${dishScope === "vast" ? "is-active" : ""}" data-dish-scope="vast" type="button">Vast (${fixedOnly.length})</button>
+        <button class="chip ${dishScope === "dagelijks" ? "is-active" : ""}" data-dish-scope="dagelijks" type="button">Dagelijkse randoms (${dailyRandoms.length})</button>
+        <button class="chip ${dishScope === "eigen" ? "is-active" : ""}" data-dish-scope="eigen" type="button">Eigen (${customOnly.length})</button>
+      </div>
+
       <div class="search-bar">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="search" id="manageDishSearch" placeholder="Zoek gerecht om te bewerken of te verwijderen…" value="${escapeHtml(dishSearch)}" aria-label="Zoek gerecht" />
+        <input type="search" id="manageDishSearch" placeholder="Zoek in ${filteredRecipes.length} gerechten…" value="${escapeHtml(dishSearch)}" aria-label="Zoek gerecht" />
       </div>
 
       <div class="grouped-card">
@@ -539,15 +571,21 @@ export function renderManageView(ctx, subTab = "profielen", dishSearch = "") {
             <div class="manage-info">
               <div class="manage-title">
                 ${escapeHtml(r.title)}
+                ${r.isDailyRandom ? `<span class="tag-pill is-accent" style="margin-left:6px;">Dagelijks</span>` : ""}
                 ${r.isCustom ? `<span class="tag-pill is-accent" style="margin-left:6px;">Eigen</span>` : ""}
                 ${r.isHidden ? `<span class="tag-pill" style="margin-left:6px;">Verborgen</span>` : ""}
               </div>
               <div class="manage-sub">${r.prepMinutes} min • ${formatEuro(r.pricePerPerson)} p.p. • Pikant ${r.spice}/5</div>
             </div>
             <div class="manage-actions">
-              <button class="btn-secondary btn-sm" data-edit-recipe="${escapeHtml(r.id)}" type="button">Bewerken</button>
-              <button class="btn-secondary btn-sm" data-toggle-hide-recipe="${escapeHtml(r.id)}" type="button">${r.isHidden ? "Tonen" : "Verberg"}</button>
-              <button class="btn-danger btn-sm" data-delete-recipe="${escapeHtml(r.id)}" type="button">Verwijder</button>
+              ${
+                r.isDailyRandom
+                  ? `<button class="btn-primary btn-sm" data-promote-daily="${escapeHtml(r.id)}" type="button">Bewaar vast</button>
+                     <button class="btn-secondary btn-sm" data-toggle-hide-recipe="${escapeHtml(r.id)}" type="button">${r.isHidden ? "Tonen" : "Verberg"}</button>`
+                  : `<button class="btn-secondary btn-sm" data-edit-recipe="${escapeHtml(r.id)}" type="button">Bewerken</button>
+                     <button class="btn-secondary btn-sm" data-toggle-hide-recipe="${escapeHtml(r.id)}" type="button">${r.isHidden ? "Tonen" : "Verberg"}</button>
+                     <button class="btn-danger btn-sm" data-delete-recipe="${escapeHtml(r.id)}" type="button">Verwijder</button>`
+              }
             </div>
           </div>
         `

@@ -1,4 +1,5 @@
 import { SEED_RECIPES, DEFAULT_PROFILES, SUPERMARKET_CATEGORIES } from "../data/recipes.js";
+import { getTodayDateKey, getDailyRandomRecipes } from "../data/dailyPool.js";
 
 const STORAGE_KEY = "eet_app_state_v1";
 
@@ -10,6 +11,8 @@ function getDefaultState() {
   return {
     recipes: clone(SEED_RECIPES),
     deletedSeedIds: [],
+    hiddenDailyIds: [],
+    dailyDateKey: getTodayDateKey(),
     profiles: clone(DEFAULT_PROFILES),
     activeProfileIds: [DEFAULT_PROFILES[0].id, DEFAULT_PROFILES[1].id],
     customServingsOverride: null,
@@ -26,6 +29,8 @@ function getDefaultState() {
 class Store {
   constructor() {
     this.state = this.load();
+    this._dailyCacheDate = null;
+    this._dailyCache = [];
     this.listeners = new Set();
   }
 
@@ -36,7 +41,7 @@ class Store {
       const parsed = JSON.parse(raw);
       const defaults = getDefaultState();
 
-      // Merge any missing seed recipes unless user explicitly deleted them
+      // Merge all 100 seed recipes unless user explicitly deleted them
       const deletedSet = new Set(parsed.deletedSeedIds || []);
       const existingMap = new Map((parsed.recipes || []).map((r) => [r.id, r]));
       const mergedRecipes = [];
@@ -50,27 +55,35 @@ class Store {
           mergedRecipes.push(clone(seed));
         }
       }
-      // Append custom recipes
+      // Append custom or promoted recipes
       for (const custom of existingMap.values()) {
         mergedRecipes.push(custom);
       }
 
-      const profiles = Array.isArray(parsed.profiles) && parsed.profiles.length
-        ? parsed.profiles
-        : defaults.profiles;
+      const profiles =
+        Array.isArray(parsed.profiles) && parsed.profiles.length
+          ? parsed.profiles
+          : defaults.profiles;
 
       const validProfileIds = new Set(profiles.map((p) => p.id));
-      let activeProfileIds = (parsed.activeProfileIds || []).filter((id) => validProfileIds.has(id));
+      let activeProfileIds = (parsed.activeProfileIds || []).filter((id) =>
+        validProfileIds.has(id)
+      );
       if (!activeProfileIds.length) {
         activeProfileIds = [profiles[0].id];
       }
+
+      const today = getTodayDateKey();
+      const hiddenDailyIds = parsed.dailyDateKey === today ? parsed.hiddenDailyIds || [] : [];
 
       return {
         ...defaults,
         ...parsed,
         recipes: mergedRecipes,
         profiles,
-        activeProfileIds
+        activeProfileIds,
+        dailyDateKey: today,
+        hiddenDailyIds
       };
     } catch {
       return getDefaultState();
@@ -93,6 +106,34 @@ class Store {
   emit() {
     this.save();
     for (const fn of this.listeners) fn(this.state);
+  }
+
+  // Returns today's 10 daily random recipes (guaranteed not in the 100 fixed/custom recipes)
+  getDailyRandoms() {
+    const today = getTodayDateKey();
+    const fixedIds = new Set(this.state.recipes.map((r) => r.id));
+    if (this._dailyCacheDate !== today || this._dailyCache.some((r) => fixedIds.has(r.id))) {
+      this._dailyCacheDate = today;
+      this.state.dailyDateKey = today;
+      this._dailyCache = getDailyRandomRecipes(today, fixedIds, 10);
+    }
+    const hiddenSet = new Set(this.state.hiddenDailyIds || []);
+    return this._dailyCache.map((r) => ({
+      ...r,
+      isHidden: hiddenSet.has(r.id)
+    }));
+  }
+
+  getAllRecipes() {
+    return [...this.state.recipes, ...this.getDailyRandoms()];
+  }
+
+  findRecipeById(id) {
+    return (
+      this.state.recipes.find((r) => r.id === id) ||
+      this.getDailyRandoms().find((r) => r.id === id) ||
+      null
+    );
   }
 
   // Computed combined household / active profile constraints
@@ -178,12 +219,12 @@ class Store {
   }
 
   getVisibleRecipes() {
-    return this.state.recipes.filter((r) => !r.isHidden);
+    return this.getAllRecipes().filter((r) => !r.isHidden);
   }
 
   getEligibleRecipes(filterId = this.state.activeFilter) {
     const ctx = this.getActiveConstraintContext();
-    return this.state.recipes.filter(
+    return this.getAllRecipes().filter(
       (r) => this.matchesProfile(r, ctx) && this.matchesQuickFilter(r, filterId)
     );
   }
@@ -237,7 +278,6 @@ class Store {
     let pool = this.getEligibleRecipes(this.state.activeFilter);
     let fallbackUsed = false;
     if (!pool.length) {
-      // Relax quick filter if strict profile + filter yields 0
       pool = this.getEligibleRecipes(null);
       fallbackUsed = true;
     }
@@ -282,9 +322,25 @@ class Store {
     return this.state.favorites.includes(id);
   }
 
+  promoteDailyToFixed(id) {
+    const daily = this.getDailyRandoms().find((r) => r.id === id);
+    if (!daily) return false;
+    const saved = {
+      ...clone(daily),
+      isDailyRandom: false,
+      isCustom: true,
+      isHidden: false
+    };
+    delete saved.dailyDate;
+    this.state.recipes.unshift(saved);
+    this._dailyCacheDate = null; // Refresh daily 10 so today always has 10 non-fixed randoms
+    this.emit();
+    return true;
+  }
+
   // Grocery aggregation with automatic merging by ingredient name + unit
   addDishToGroceries(recipeId, servings = this.getActiveConstraintContext().servings) {
-    const recipe = this.state.recipes.find((r) => r.id === recipeId);
+    const recipe = this.findRecipeById(recipeId);
     if (!recipe) return 0;
 
     const factor = servings / (recipe.baseServings || 4);
@@ -394,7 +450,7 @@ class Store {
   toggleActiveProfile(profileId) {
     const idx = this.state.activeProfileIds.indexOf(profileId);
     if (idx >= 0) {
-      if (this.state.activeProfileIds.length === 1) return false; // Always keep at least 1 active
+      if (this.state.activeProfileIds.length === 1) return false;
       this.state.activeProfileIds.splice(idx, 1);
     } else {
       this.state.activeProfileIds.push(profileId);
@@ -465,6 +521,7 @@ class Store {
       ...recipeData,
       id: `custom-${Date.now().toString(36)}`,
       isCustom: true,
+      isDailyRandom: false,
       isHidden: false
     };
     this.state.recipes.unshift(created);
@@ -475,14 +532,27 @@ class Store {
 
   toggleHideRecipe(id) {
     const recipe = this.state.recipes.find((r) => r.id === id);
-    if (!recipe) return false;
-    recipe.isHidden = !recipe.isHidden;
-    if (recipe.isHidden && this.state.currentDishId === id) {
-      const next = this.getVisibleRecipes()[0];
-      this.state.currentDishId = next ? next.id : null;
+    if (recipe) {
+      recipe.isHidden = !recipe.isHidden;
+      if (recipe.isHidden && this.state.currentDishId === id) {
+        const next = this.getVisibleRecipes()[0];
+        this.state.currentDishId = next ? next.id : null;
+      }
+      this.emit();
+      return recipe.isHidden;
+    }
+    // Daily random hide toggle
+    const list = (this.state.hiddenDailyIds ||= []);
+    const pos = list.indexOf(id);
+    let hidden = false;
+    if (pos >= 0) {
+      list.splice(pos, 1);
+    } else {
+      list.push(id);
+      hidden = true;
     }
     this.emit();
-    return recipe.isHidden;
+    return hidden;
   }
 
   deleteRecipe(id) {

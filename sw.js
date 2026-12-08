@@ -1,4 +1,4 @@
-const CACHE_NAME = "eet-pwa-v2";
+const CACHE_NAME = "eet-pwa-v3";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,8 @@ const APP_ASSETS = [
   "./src/styles/app.css",
   "./src/app.js",
   "./src/data/recipes.js",
+  "./src/data/extraFixedRecipes.js",
+  "./src/data/dailyPool.js",
   "./src/state/store.js",
   "./src/utils/format.js",
   "./assets/icons/icon-192.svg",

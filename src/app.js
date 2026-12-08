@@ -26,6 +26,7 @@ const TAB_TITLES = {
 let favSearchQuery = "";
 let manageSubTab = "profielen";
 let manageDishSearch = "";
+let manageDishScope = "alle";
 
 const mainContent = document.getElementById("mainContent");
 const stickyNavbar = document.getElementById("stickyNavbar");
@@ -89,7 +90,7 @@ function render() {
   } else if (tab === "boodschappen") {
     mainContent.innerHTML = renderGroceriesView();
   } else if (tab === "beheer") {
-    mainContent.innerHTML = renderManageView(ctx, manageSubTab, manageDishSearch);
+    mainContent.innerHTML = renderManageView(ctx, manageSubTab, manageDishSearch, manageDishScope);
   }
 
   wireViewEvents();
@@ -228,6 +229,21 @@ function wireViewEvents() {
     btn.onclick = () => {
       manageSubTab = btn.dataset.manageSubtab;
       render();
+    };
+  });
+
+  document.querySelectorAll("[data-dish-scope]").forEach((btn) => {
+    btn.onclick = () => {
+      manageDishScope = btn.dataset.dishScope;
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-promote-daily]").forEach((btn) => {
+    btn.onclick = () => {
+      if (store.promoteDailyToFixed(btn.dataset.promoteDaily)) {
+        showToast("Toegevoegd aan je vaste gerechten");
+      }
     };
   });
 

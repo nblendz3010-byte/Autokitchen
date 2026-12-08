@@ -1,3 +1,5 @@
+import { EXTRA_FIXED_RECIPES } from "./extraFixedRecipes.js";
+
 export const SUPERMARKET_CATEGORIES = [
   "Groente & Fruit",
   "Vlees, Vis & Vega",
@@ -76,7 +78,7 @@ export const DEFAULT_PROFILES = [
   }
 ];
 
-export const SEED_RECIPES = [
+const BASE_SEED_RECIPES = [
   {
     id: "kip-pesto-pasta",
     title: "Romige Kip Pesto Pasta",
@@ -533,3 +535,5 @@ export const SEED_RECIPES = [
     isHidden: false
   }
 ];
+
+export const SEED_RECIPES = [...BASE_SEED_RECIPES, ...EXTRA_FIXED_RECIPES];

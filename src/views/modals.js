@@ -34,7 +34,7 @@ export function openRecipeDetailSheet(recipeId) {
   let servings = ctx.servings;
 
   const renderContent = () => {
-    const recipe = store.state.recipes.find((r) => r.id === recipeId);
+    const recipe = store.findRecipeById(recipeId);
     if (!recipe) {
       closeSheet();
       return;
@@ -393,7 +393,7 @@ export function openProfileEditorSheet(profileId = null) {
 }
 
 export function openRecipeEditorSheet(recipeId = null) {
-  const existing = recipeId ? store.state.recipes.find((r) => r.id === recipeId) : null;
+  const existing = recipeId ? store.findRecipeById(recipeId) : null;
   const draft = existing
     ? JSON.parse(JSON.stringify(existing))
     : {
