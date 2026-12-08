@@ -6592,7 +6592,7 @@ export function getTodayDateKey() {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
-  return ${y}--daily-spaghetti-aglio-olio Spaghetti Aglio, Olio e Peperoncino De snelste Italiaanse klassieker met gouden knoflookolie, chilipeper en peterselie. System.Object[] Pasta 3 1.75 15 Makkelijk System.Object[] System.Object[] System.Object[] System.Object[] System.Object[] System.Object[];
+  return `${y}-${m}-${d}`;
 }
 
 export function getDailyRandomRecipes(dateKey = getTodayDateKey(), excludeIds = new Set(), count = 10) {
